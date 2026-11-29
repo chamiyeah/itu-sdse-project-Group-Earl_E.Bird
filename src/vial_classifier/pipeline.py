@@ -9,7 +9,7 @@ from vial_classifier.data.dataset import create_dataloaders, load_image_dataset,
 from vial_classifier.drift.baseline import compute_baseline_statistics, log_baseline_to_mlflow
 from vial_classifier.features.transforms import define_transforms
 from vial_classifier.models.cnn import SimpleCNN, get_device
-from vial_classifier.tracking import setup_mlflow_tracking
+from vial_classifier.tracking import register_pytorch_model, setup_mlflow_tracking
 from vial_classifier.training.evaluate import evaluate_cnn_model
 from vial_classifier.training.threshold import tune_threshold
 from vial_classifier.training.train import train_cnn_model
@@ -137,9 +137,27 @@ def run_training(config):
         with open(os.path.join(config.artifact_dir, ARTIFACT_METADATA_FILE), "w") as metadata_file:
             json.dump(artifact_metadata, metadata_file, indent=2, sort_keys=True)
 
+
+#mlflow model registry
+        registry_record = register_pytorch_model(
+            cnn_model,
+            config.artifact_dir,
+            config.model_name,
+        )
+        mlflow.set_tags({
+            "registered_model_name": registry_record["model_name"],
+            "registered_model_version": str(registry_record["registered_model_version"]),
+            "artifact_dir": config.artifact_dir,
+        })
+        registry_record_path = os.path.join(config.artifact_dir, "registry_record.json")
+        with open(registry_record_path, "w") as registry_file:
+            json.dump(registry_record, registry_file, indent=2, sort_keys=True)
+        mlflow.log_artifact(registry_record_path, "model_artifact")
+
     return {
         "optimal_threshold": optimal_threshold,
         "test_results": test_results,
+        "registry_record": registry_record,
         "artifact_paths": {
             "class_names": config.class_names_path,
             "drift_baseline_stats": config.drift_baseline_stats_path,
