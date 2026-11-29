@@ -13,6 +13,16 @@ from vial_classifier.config import get_settings
 
 app = FastAPI(title="Vial Classifier")
 settings = get_settings()
+_loaded_model = None
+_loaded_metadata = None
+
+#model artifacts
+
+def _load_model() -> tuple[object, dict[str, object]]:
+    global _loaded_model, _loaded_metadata
+    if _loaded_model is None or _loaded_metadata is None:
+        _loaded_model, _loaded_metadata = load_model_artifact(Path(settings.artifact_dir))
+    return _loaded_model, _loaded_metadata
 
 
 def _predict(payload: bytes) -> dict[str, object]:
@@ -20,7 +30,7 @@ def _predict(payload: bytes) -> dict[str, object]:
         image = Image.open(BytesIO(payload)).convert("RGB")
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Invalid image payload") from exc
-    model, metadata = load_model_artifact(Path(settings.artifact_dir))
+    model, metadata = _load_model()
     transform = transforms.Compose(
         [
             transforms.Resize(tuple(metadata["image_size"])),
