@@ -71,6 +71,11 @@ func pipeline(ctx context.Context, client *dagger.Client) error {
 		WithWorkdir(projectDir).
 		WithEnvVariable("VIAL_ARTIFACT_DIR", projectDir+"/artifacts").
 		WithEnvVariable("VIAL_MLFLOW_STATE_DIR", projectDir+"/mlflow-state").
+		WithExec([]string{
+			"pip", "install", "--no-cache-dir", "--no-deps",
+			"--index-url", "https://download.pytorch.org/whl/cpu",
+			"torch==2.9.1+cpu", "torchvision==0.24.1",
+		}).
 		WithExec([]string{"pip", "install", "--no-cache-dir", "-e", ".[dev,serve]"}).
 		WithExec([]string{"python", "-c", downloadMetadata}).
 		WithExec([]string{"vial-pipeline", "test"}).
@@ -86,13 +91,7 @@ func pipeline(ctx context.Context, client *dagger.Client) error {
 
 	artifact := training.Directory(projectDir + "/artifacts")
 
-	service := client.Container().
-		From("python:3.13-slim").
-		WithDirectory("/app", source).
-		WithDirectory("/app/artifacts", artifact).
-		WithWorkdir("/app").
-		WithExec([]string{"pip", "install", "--no-cache-dir", "-e", ".[serve]"}).
-		WithEnvVariable("VIAL_ARTIFACT_DIR", "/app/artifacts").
+	service := training.
 		WithEntrypoint([]string{
 			"uvicorn", "vial_classifier.api:app",
 			"--host", "0.0.0.0", "--port", fmt.Sprint(appPort),

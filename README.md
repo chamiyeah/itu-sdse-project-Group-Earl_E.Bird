@@ -117,6 +117,9 @@ artifact, checks `/health` and a real `/invocations` request, and verifies that
 `/drift` returns the training baseline.
 validated model artifacts are exported to `artifacts/`.
 
+Dagger pins CPU-only PyTorch wheels and reuses the training environment for
+serving checks, avoiding CUDA downloads and a second PyTorch installation. before was 22m 34s, after 4m 29s
+
 
 ## todo
 since the service does not yet retain inference logs, `/drift` reports the baseline and indicates that current drift cannot be assessed!!! 
