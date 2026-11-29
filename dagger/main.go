@@ -8,59 +8,110 @@ import (
 	"dagger.io/dagger"
 )
 
-// Start docker and run': cd dagger
-//go run .
+const (
+	projectDir = "/project"
+	appPort    = 5001
+)
 
-// pipeline runs the same smoke pipeline used on locally,
-//  The host repository is mounted read-only at /project.
-// We need to install the dev dependencies to run the tests and train the model.
-// The artifacts are exported to the host at ../artifacts.
-// The trained model is served in a container and tested with a curl command.
-// remebmer to make the smoke test globally later !!! Dont forget -Champ !!!!
+const downloadMetadata = `from pathlib import Path
+from urllib.request import urlretrieve
+
+files = {
+    "data/images/metadata.csv": "https://itudsip.hel1.your-objectstorage.com/data/images/metadata.csv",
+    "data/test/metadata.csv": "https://itudsip.hel1.your-objectstorage.com/data/test/metadata.csv",
+}
+for target, url in files.items():
+    path = Path(target)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    urlretrieve(url, path)
+`
+
+const servingContract = `import csv
+import json
+import math
+from pathlib import Path
+from urllib.request import Request, urlopen
+
+def get_json(path):
+    with urlopen("http://model:5001" + path, timeout=30) as response:
+        return json.load(response)
+
+health = get_json("/health")
+assert health == {"status": "ok"}, f"unexpected health response: {health}"
+
+drift = get_json("/drift")
+assert drift.get("status") == "baseline_only", f"invalid drift response: {drift}"
+assert isinstance(drift.get("baseline", {}).get("image_statistics"), dict), f"missing drift baseline: {drift}"
+
+with open("/test-data/metadata.csv", newline="") as metadata:
+    sample = next(csv.DictReader(metadata))
+payload = (Path("/test-data") / sample["filename"]).read_bytes()
+request = Request(
+    "http://model:5001/invocations",
+    data=payload,
+    headers={"Content-Type": "application/octet-stream"},
+    method="POST",
+)
+with urlopen(request, timeout=60) as response:
+    prediction = json.load(response)
+assert prediction.get("prediction") in (0, 1), f"invalid prediction: {prediction}"
+assert prediction.get("class_name") in ("clean", "defective"), f"invalid class: {prediction}"
+confidence = prediction.get("confidence")
+assert isinstance(confidence, (int, float)) and math.isfinite(confidence) and 0 <= confidence <= 1, (
+    f"invalid confidence: {prediction}"
+)
+print(json.dumps({"health": health, "drift": drift, "inference": prediction}))
+`
 
 func pipeline(ctx context.Context, client *dagger.Client) error {
 	source := client.Host().Directory("..")
-	container := client.Container().
+	training := client.Container().
 		From("python:3.13-slim").
-		WithDirectory("/project", source).
-		WithWorkdir("/project").
+		WithDirectory(projectDir, source).
+		WithWorkdir(projectDir).
+		WithEnvVariable("VIAL_ARTIFACT_DIR", projectDir+"/artifacts").
+		WithEnvVariable("VIAL_MLFLOW_STATE_DIR", projectDir+"/mlflow-state").
 		WithExec([]string{"pip", "install", "--no-cache-dir", "-e", ".[dev,serve]"}).
-		WithEnvVariable("VIAL_ARTIFACT_DIR", "/project/artifacts").
+		WithExec([]string{"python", "-c", downloadMetadata}).
 		WithExec([]string{"vial-pipeline", "test"}).
-		WithExec([]string{"vial-pipeline", "train", "--mode", "smoke"}).
+		WithExec([]string{"vial-pipeline", "acquire"}).
+		WithExec([]string{"vial-pipeline", "train"}).
 		WithExec([]string{"vial-pipeline", "validate"})
 
-	if _, err := container.Stdout(ctx); err != nil {
-		return fmt.Errorf("pipeline failed: %w", err)
+	if output, err := training.Stdout(ctx); err != nil {
+		return fmt.Errorf("test, data acquisition, training, or artifact validation failed: %w", err)
+	} else if output != "" {
+		fmt.Print(output)
 	}
 
-	artifact := container.Directory("/project/artifacts")
-	if _, err := artifact.Export(ctx, "../artifacts"); err != nil {
-		return fmt.Errorf("export smoke artifact: %w", err)
-	}
+	artifact := training.Directory(projectDir + "/artifacts")
 
-	image := client.Container().
+	service := client.Container().
 		From("python:3.13-slim").
-		WithDirectory("/app", client.Host().Directory("..")).
+		WithDirectory("/app", source).
+		WithDirectory("/app/artifacts", artifact).
 		WithWorkdir("/app").
 		WithExec([]string{"pip", "install", "--no-cache-dir", "-e", ".[serve]"}).
 		WithEnvVariable("VIAL_ARTIFACT_DIR", "/app/artifacts").
 		WithEntrypoint([]string{
 			"uvicorn", "vial_classifier.api:app",
-			"--host", "0.0.0.0", "--port", "5001",
+			"--host", "0.0.0.0", "--port", fmt.Sprint(appPort),
 		}).
-		WithExposedPort(5001)
-	service := image.AsService()
-	smoke := client.Container().
-		From("curlimages/curl:8.10.1").
+		WithExposedPort(appPort).
+		AsService()
+
+	servingTest := client.Container().
+		From("python:3.13-slim").
+		WithDirectory("/test-data", training.Directory(projectDir+"/data/test")).
 		WithServiceBinding("model", service).
-		WithExec([]string{"curl", "--fail", "--silent", "http://model:5001/health"})
-	output, err := smoke.Stdout(ctx)
+		WithExec([]string{"python", "-c", servingContract})
+	output, err := servingTest.Stdout(ctx)
 	if err != nil {
-		return fmt.Errorf("serving smoke test failed: %w", err)
+		return fmt.Errorf("serving integration checks failed: %w", err)
 	}
-	if output == "" {
-		return fmt.Errorf("serving smoke test returned an empty health response")
+	fmt.Println(output)
+	if _, err := artifact.Export(ctx, "../artifacts"); err != nil {
+		return fmt.Errorf("export model artifacts: %w", err)
 	}
 	return nil
 }
