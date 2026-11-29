@@ -14,6 +14,15 @@ from vial_classifier.config import get_settings
 
 app = FastAPI(title="Vial Classifier")
 settings = get_settings()
+_loaded_model = None
+_loaded_metadata = None
+
+
+def _load_model() -> tuple[object, dict[str, object]]:
+    global _loaded_model, _loaded_metadata
+    if _loaded_model is None or _loaded_metadata is None:
+        _loaded_model, _loaded_metadata = load_model_artifact(Path(settings.artifact_dir))
+    return _loaded_model, _loaded_metadata
 
 
 def _predict(payload: bytes) -> dict[str, object]:
@@ -21,7 +30,8 @@ def _predict(payload: bytes) -> dict[str, object]:
         image = Image.open(BytesIO(payload)).convert("RGB")
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Invalid image payload") from exc
-    model, metadata = load_model_artifact(Path(settings.artifact_dir))
+
+    model, metadata = _load_model()
     transform = transforms.Compose(
         [
             transforms.Resize(tuple(metadata["image_size"])),
@@ -31,6 +41,7 @@ def _predict(payload: bytes) -> dict[str, object]:
     )
     with torch.no_grad():
         probability = torch.sigmoid(model(transform(image).unsqueeze(0))).item()
+
     threshold = float(metadata["threshold"])
     label = int(probability >= threshold)
     return {
@@ -55,6 +66,7 @@ def drift() -> dict[str, object]:
     baseline_path = Path(settings.drift_baseline_stats_path)
     if not baseline_path.is_file():
         raise HTTPException(status_code=503, detail="Drift baseline is unavailable")
+
     return {
         "overall_drift_detected": False,
         "status": "baseline_only",
