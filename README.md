@@ -34,6 +34,7 @@ experiment/model names. The generated project includes the `src` layout,
 configuration, tests, DVC directories, and artifact/state ignores used by
 this repository.
 
+
 ## Inputs
 
 You are given the following material:
@@ -94,3 +95,32 @@ Below, we provide information on how we will assess the submission clustered aro
 ## Questions
 
 If you have any questions about the information shared here, please feel free to post them on Learnit. Answers to private emails on this topic will also be shared on Learnit, along with the original email content, so that everyone has access to the same information.
+
+
+
+# NEW README
+
+
+## Run the Go/Dagger training pipeline
+
+From the repository root, run:
+
+```bash
+cd dagger
+go run .
+```
+
+dagger pipeline install the project, then runs the test suite > retrieves the
+training and test metadata and images from the public object store > 
+trains the model using the full configured dataset, validates the resulting
+artifact, checks `/health` and a real `/invocations` request, and verifies that
+`/drift` returns the training baseline.
+validated model artifacts are exported to `artifacts/`.
+
+
+## todo
+since the service does not yet retain inference logs, `/drift` reports the baseline and indicates that current drift cannot be assessed!!! 
+
+> This model artifact can then be picked up by the [action provided](https://github.com/lasselundstenjensen/itu-sdse-project-model-validator), which will run some inference tests to ensure that the correct model was trained. !!!
+
+
