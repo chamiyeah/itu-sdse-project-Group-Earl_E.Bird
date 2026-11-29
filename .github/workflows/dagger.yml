@@ -1,4 +1,4 @@
-name: Dagger smoke pipeline
+name: Dagger training pipeline
 
 on:
   pull_request:
@@ -9,8 +9,9 @@ permissions:
   contents: read
 
 jobs:
-  smoke:
+  train-and-validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -25,14 +26,13 @@ jobs:
         with:
           version: "0.19.3"
 
-      - name: Run Dagger smoke pipeline
+      - name: Run Dagger training and validation pipeline
         working-directory: dagger
         run: go run .
 
-      - name: Upload smoke model artifact
-        if: always()
+      - name: Upload validated model artifact
         uses: actions/upload-artifact@v4
         with:
-          name: smoke-model-artifact
+          name: model-artifact
           path: artifacts/
-          if-no-files-found: warn
+          if-no-files-found: error
