@@ -1,7 +1,8 @@
 import mlflow
 import pytest
 
-from vial_classifier.tracking import setup_mlflow_tracking
+from vial_classifier.models.cnn import SimpleCNN
+from vial_classifier.tracking import register_pytorch_model, setup_mlflow_tracking
 
 
 @pytest.fixture
@@ -58,3 +59,21 @@ def test_without_experiment_name_no_experiment_is_created(mlflow_paths):
     setup_mlflow_tracking(state_dir, tracking_uri, artifact_location)
 
     assert mlflow.get_experiment_by_name("vials") is None
+
+
+#for model artifacts regestry
+
+def test_registers_pytorch_model_and_logs_artifacts(mlflow_paths, tmp_path):
+    state_dir, tracking_uri, artifact_location = mlflow_paths
+    setup_mlflow_tracking(state_dir, tracking_uri, artifact_location, "vials")
+    artifact_dir = tmp_path / "artifacts"
+    artifact_dir.mkdir()
+    (artifact_dir / "model_metadata.json").write_text("{}")
+
+    with mlflow.start_run():
+        record = register_pytorch_model(SimpleCNN(), artifact_dir, "vials-cnn")
+
+    assert record["model_name"] == "vials-cnn"
+    assert record["model_uri"].startswith(("runs:/", "models:/"))
+    assert record["registered_model_version"] is not None
+    assert mlflow.MlflowClient().get_registered_model("vials-cnn").name == "vials-cnn"
