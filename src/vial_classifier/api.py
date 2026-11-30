@@ -1,5 +1,6 @@
-"""Minimal model-serving API for the smoke pipeline."""
+"""Model-serving API for trained vial classifier artifacts."""
 
+import json
 from io import BytesIO
 from pathlib import Path
 
@@ -16,7 +17,6 @@ settings = get_settings()
 _loaded_model = None
 _loaded_metadata = None
 
-#model artifacts
 
 def _load_model() -> tuple[object, dict[str, object]]:
     global _loaded_model, _loaded_metadata
@@ -30,6 +30,7 @@ def _predict(payload: bytes) -> dict[str, object]:
         image = Image.open(BytesIO(payload)).convert("RGB")
     except Exception as exc:
         raise HTTPException(status_code=400, detail="Invalid image payload") from exc
+
     model, metadata = _load_model()
     transform = transforms.Compose(
         [
@@ -40,6 +41,7 @@ def _predict(payload: bytes) -> dict[str, object]:
     )
     with torch.no_grad():
         probability = torch.sigmoid(model(transform(image).unsqueeze(0))).item()
+
     threshold = float(metadata["threshold"])
     label = int(probability >= threshold)
     return {
@@ -61,4 +63,13 @@ async def invocations(request: Request) -> dict[str, object]:
 
 @app.get("/drift")
 def drift() -> dict[str, object]:
-    return {"overall_drift_detected": False, "reason": "No inference log configured"}
+    baseline_path = Path(settings.drift_baseline_stats_path)
+    if not baseline_path.is_file():
+        raise HTTPException(status_code=503, detail="Drift baseline is unavailable")
+
+    return {
+        "overall_drift_detected": False,
+        "status": "baseline_only",
+        "baseline": json.loads(baseline_path.read_text()),
+        "reason": "No inference log configured; drift cannot yet be assessed",
+    }
