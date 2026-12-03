@@ -1,9 +1,8 @@
 name: Dagger smoke pipeline
 
 on:
-  pull_request:
-  push:
-    branches: [main]
+  workflow_dispatch:  # Allows anyone to start the workflow manually
+  pull_request:       # Keep automatic checks when reviewing PRs
 
 permissions:
   contents: read
