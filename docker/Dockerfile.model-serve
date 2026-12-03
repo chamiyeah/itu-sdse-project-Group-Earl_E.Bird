@@ -1,38 +1,20 @@
-# Changes made:
-# - Switched Docker from the old app/main.py to vial_classifier/api.py.
-# - Added torchvision for image preprocessing.
-# - Updated the model checkpoint path and artifact directory.
-# - Configured Python imports and model artifact location.
 
-FROM python:3.11-slim
+FROM python:3.13-slim
 
 WORKDIR /app
 
-# Install dependencies
+COPY pyproject.toml ./
+COPY src/ ./src/
+COPY artifacts/ ./artifacts/
+
 RUN pip install --no-cache-dir \
-    fastapi \
-    "uvicorn[standard]" \
-    torch \
-    torchvision \
-    numpy \
-    pillow
+        --index-url https://download.pytorch.org/whl/cpu \
+        torch==2.9.1+cpu torchvision==0.24.1 \
+    && pip install --no-cache-dir --no-deps . \
+    && pip install --no-cache-dir fastapi "uvicorn[standard]" numpy pillow
 
-
-# Copy CNN architecture
-COPY src/ /app/src/
-
-# Copy the existing trained model into the API's artifact directory.
-COPY models/model/vial_cnn_model.pth /app/artifacts/vial_cnn_model.pth
-
-# Make Python find the vial_classifier package.
-ENV PYTHONPATH=/app/src
-
-# Tell the API where model artifacts live.
 ENV VIAL_ARTIFACT_DIR=/app/artifacts
 
 EXPOSE 5001
 
-# Start FastAPI
-CMD ["uvicorn", "vial_classifier.api:app", "--app-dir", "/app/src", "--host", "0.0.0.0", "--port", "5001"]
-
-#Starts the new FastAPI application rather than the old app/main.py.
+CMD ["uvicorn", "vial_classifier.api:app", "--host", "0.0.0.0", "--port", "5001"]
