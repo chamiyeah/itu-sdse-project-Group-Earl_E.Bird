@@ -33,6 +33,17 @@ jobs:
         working-directory: dagger
         run: go run .
 
+      # Collect Docker diagnostics if Dagger fails
+      - name: Diagnose Dagger engine failure
+        if: failure()
+        run: |
+          echo "=== Docker containers ==="
+          docker ps -a
+          echo "=== Dagger engine logs ==="
+          docker logs dagger-engine-v0.19.3 2>&1 || true
+          echo "=== Docker system information ==="
+          docker info
+
       - name: Upload validated model artifact
         uses: actions/upload-artifact@v4
         with:
