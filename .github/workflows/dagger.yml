@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   train-and-validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -23,6 +23,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: dagger/go.mod
+          cache-dependency-path: dagger/go.sum
 
       - name: Set up Dagger
         uses: dagger/dagger-for-github@8.0.0
@@ -43,7 +44,7 @@ jobs:
   publish-image:
     if: github.event_name == 'push'
     needs: train-and-validate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
