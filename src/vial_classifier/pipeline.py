@@ -7,6 +7,7 @@ import torch
 from vial_classifier.artifacts import ARTIFACT_METADATA_FILE
 from vial_classifier.data.dataset import create_dataloaders, load_image_dataset, split_dataset
 from vial_classifier.drift.baseline import compute_baseline_statistics, log_baseline_to_mlflow
+from vial_classifier.export import export_model_pkl
 from vial_classifier.features.transforms import define_transforms
 from vial_classifier.models.cnn import SimpleCNN, get_device
 from vial_classifier.tracking import register_pytorch_model, setup_mlflow_tracking
@@ -167,6 +168,16 @@ def run_training(config):
         with open(registry_record_path, "w") as registry_file:
             json.dump(registry_record, registry_file, indent=2, sort_keys=True)
         mlflow.log_artifact(registry_record_path, "model_artifact")
+
+        # model.pkl for the course's validator action. cnn_model already has the
+        # weights of the best epoch: train_cnn_model restores them before returning.
+        # Last step, so the files logged to MLflow above stay the same as before.
+        export_model_pkl(
+            cnn_model,
+            float(optimal_threshold),
+            val_transforms,
+            config.model_pkl_path,
+        )
 
     return {
         "optimal_threshold": optimal_threshold,

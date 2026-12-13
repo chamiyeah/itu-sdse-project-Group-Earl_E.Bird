@@ -41,6 +41,18 @@ jobs:
           path: artifacts/
           if-no-files-found: error
 
+      - name: Upload model.pkl for the course validator
+        uses: actions/upload-artifact@v4
+        with:
+          name: model
+          path: artifacts/model/model.pkl
+          if-no-files-found: error
+
+      - name: Validate model.pkl with the course action
+        uses: lasselundstenjensen/itu-sdse-project-model-validator@v2
+        with:
+          artifact_name: model
+
   publish-image:
     if: github.event_name == 'push'
     needs: train-and-validate

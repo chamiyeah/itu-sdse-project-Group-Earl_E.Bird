@@ -15,6 +15,7 @@ dependencies = [
     "pillow",
     "mlflow",
     "boto3",
+    "cloudpickle",
 ]
 
 [project.optional-dependencies]
