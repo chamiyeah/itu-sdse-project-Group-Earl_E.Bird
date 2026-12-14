@@ -126,6 +126,17 @@ def test_dataloader_settings_match_notebook_cell_24():
         assert loader.generator is None
 
 
+def test_dataloaders_use_the_given_num_workers():
+    train, val, test = split_dataset(make_fake_samples())
+
+    # Creating a DataLoader starts no process: workers start only when it is
+    # iterated, and this test never iterates the loaders.
+    loaders = create_dataloaders(train, val, test, None, None, 32, num_workers=2)
+
+    for loader in loaders:
+        assert loader.num_workers == 2
+
+
 def test_dataset_returns_three_channels_for_rgb_and_grayscale(tmp_path):
     rgb_path = tmp_path / "rgb.png"
     gray_path = tmp_path / "gray.png"

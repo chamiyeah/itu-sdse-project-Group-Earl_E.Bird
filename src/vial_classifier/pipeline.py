@@ -22,6 +22,9 @@ def run_training(config):
     plain values as parameters. The ML logic comes from the training notebook
     (notebooks/01_training.ipynb); the comments name the cell each step comes from.
     """
+    # Show the value really used, so the CI log can be checked with grep
+    print(f"DataLoader num_workers={config.num_workers}")
+
     # The other folders are created where they are needed: the MLflow ones by
     # setup_mlflow_tracking and by MLflow itself, the image folder by `acquire`.
     os.makedirs(config.artifact_dir, exist_ok=True)
@@ -58,6 +61,7 @@ def run_training(config):
         train_transforms,
         val_transforms,
         config.batch_size,
+        num_workers=config.num_workers,
     )
 
     device = get_device()

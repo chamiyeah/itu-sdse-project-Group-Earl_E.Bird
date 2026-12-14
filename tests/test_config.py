@@ -2,7 +2,7 @@ from dataclasses import FrozenInstanceError, replace
 
 import pytest
 
-from vial_classifier.config import Config
+from vial_classifier.config import Config, get_settings
 
 
 def test_defaults_match_notebook_cell_2():
@@ -84,3 +84,34 @@ def test_replace_updates_the_paths_built_from_a_field():
 
     assert changed.pytorch_model_path == "other/vial_cnn_model.pth"
     assert changed.mlflow_tracking_uri == "sqlite:///state/mlflow.db"
+
+
+def test_num_workers_default_is_0_like_the_notebook():
+    assert Config().num_workers == 0
+
+
+def test_get_settings_without_variable_keeps_0_workers(monkeypatch):
+    monkeypatch.delenv("VIAL_NUM_WORKERS", raising=False)
+
+    assert get_settings().num_workers == 0
+
+
+def test_get_settings_reads_num_workers_from_environment(monkeypatch):
+    monkeypatch.setenv("VIAL_NUM_WORKERS", "2")
+
+    assert get_settings().num_workers == 2
+
+
+@pytest.mark.parametrize("value", ["two", "1.5", ""])
+def test_get_settings_rejects_num_workers_that_is_not_an_integer(monkeypatch, value):
+    monkeypatch.setenv("VIAL_NUM_WORKERS", value)
+
+    with pytest.raises(ValueError):
+        get_settings()
+
+
+def test_get_settings_rejects_negative_num_workers(monkeypatch):
+    monkeypatch.setenv("VIAL_NUM_WORKERS", "-1")
+
+    with pytest.raises(ValueError, match="VIAL_NUM_WORKERS"):
+        get_settings()

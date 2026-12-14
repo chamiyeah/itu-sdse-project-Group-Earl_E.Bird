@@ -80,6 +80,12 @@ func pipeline(ctx context.Context, client *dagger.Client) error {
 		WithExec([]string{"python", "-c", downloadMetadata}).
 		WithExec([]string{"vial-pipeline", "test"}).
 		WithExec([]string{"vial-pipeline", "acquire"}).
+		// Experiment: train with 2 DataLoader workers instead of the default 0.
+		// The course's fix (commit 83318dd) measured its good metrics with 2
+		// workers; with 0 our CI model predicted "defective" for every image.
+		// Workers change the random augmentations, so the trained model differs
+		// from the notebook. Set here, after "test", so the tests keep the default.
+		WithEnvVariable("VIAL_NUM_WORKERS", "2").
 		WithExec([]string{"vial-pipeline", "train"}).
 		WithExec([]string{"vial-pipeline", "validate"})
 

@@ -179,3 +179,26 @@ def test_logged_parameter_counts_match_the_trained_model(tmp_path):
     run = mlflow.search_runs(experiment_names=["vial_image_classification"], output_format="list")[0]
     assert run.data.params["total_parameters"] == str(expected)
     assert run.data.params["trainable_parameters"] == str(expected)
+
+
+class StopAfterDataloaders(Exception):
+    """Raised by the spy to end run_training before any training starts."""
+
+
+@pytest.mark.parametrize("num_workers", [0, 2])
+def test_num_workers_from_config_reaches_create_dataloaders(tmp_path, monkeypatch, num_workers):
+    make_synthetic_dataset(tmp_path)
+    received = []
+
+    # Spy: records the value and stops, so no DataLoader is created or iterated
+    # and no worker process is started.
+    def spy_create_dataloaders(*args, num_workers):
+        received.append(num_workers)
+        raise StopAfterDataloaders
+
+    monkeypatch.setattr(pipeline, "create_dataloaders", spy_create_dataloaders)
+
+    with pytest.raises(StopAfterDataloaders):
+        run_training(make_config(tmp_path, num_workers=num_workers))
+
+    assert received == [num_workers]
