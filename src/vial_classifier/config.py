@@ -49,6 +49,11 @@ class Config:
         return self.artifact_dir + "/vial_cnn_model.pth"
 
     @property
+    def model_pkl_path(self):
+        # In its own folder: the validator wants an artifact with only this file
+        return self.artifact_dir + "/model/model.pkl"
+
+    @property
     def model_results_path(self):
         return self.artifact_dir + "/model_results.json"
 

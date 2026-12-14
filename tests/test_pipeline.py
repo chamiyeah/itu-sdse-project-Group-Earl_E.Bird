@@ -2,6 +2,7 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import cloudpickle
 import mlflow
 import numpy as np
 import pytest
@@ -100,6 +101,14 @@ def test_run_training_smoke(tmp_path):
     # when log_baseline_to_mlflow uploads the baseline file
     logged = list((tmp_path / "mlflow-state" / "artifacts").rglob("drift_detection/drift_baseline_stats.json"))
     assert len(logged) == 1
+
+    # model.pkl is alone in its folder and holds the same model as the checkpoint
+    assert [path.name for path in Path("artifacts/model").iterdir()] == ["model.pkl"]
+    with open("artifacts/model/model.pkl", "rb") as f:
+        predictor = cloudpickle.load(f)
+    assert predictor.threshold == checkpoint["threshold"]
+    for name, weights in predictor.model.state_dict().items():
+        assert torch.equal(weights, checkpoint["model_state_dict"][name])
 
 
 def test_run_training_reads_the_data_paths_from_config(tmp_path):
