@@ -10,60 +10,68 @@ import (
 
 const (
 	projectDir = "/project"
+	modelHost  = "model"
 	appPort    = 5001
+
+	// Same values as s3_endpoint and s3_bucket in src/vial_classifier/config.py
+	// (Go cannot import them from Python): change them in both places.
+	s3Endpoint = "https://itudsip.hel1.your-objectstorage.com"
+	s3Bucket   = "data"
 )
 
-const downloadMetadata = `from pathlib import Path
-from urllib.request import urlretrieve
-
-files = {
-    "data/images/metadata.csv": "https://itudsip.hel1.your-objectstorage.com/data/images/metadata.csv",
-    "data/test/metadata.csv": "https://itudsip.hel1.your-objectstorage.com/data/test/metadata.csv",
-}
-for target, url in files.items():
-    path = Path(target)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    urlretrieve(url, path)
-`
-
-const servingContract = `import csv
+// servingRequests calls the three routes of the model service and prints the
+// answers as one JSON object. The base URL is its first argument. The content of
+// the answers is checked later, in Go, by checkServingResponse.
+const servingRequests = `import csv
 import json
-import math
+import sys
 from pathlib import Path
 from urllib.request import Request, urlopen
 
+base_url = sys.argv[1]
+
 def get_json(path):
-    with urlopen("http://model:5001" + path, timeout=30) as response:
+    with urlopen(base_url + path, timeout=30) as response:
         return json.load(response)
 
 health = get_json("/health")
-assert health == {"status": "ok"}, f"unexpected health response: {health}"
-
 drift = get_json("/drift")
-assert drift.get("status") == "baseline_only", f"invalid drift response: {drift}"
-assert isinstance(drift.get("baseline", {}).get("image_statistics"), dict), f"missing drift baseline: {drift}"
 
 with open("/test-data/metadata.csv", newline="") as metadata:
     sample = next(csv.DictReader(metadata))
 payload = (Path("/test-data") / sample["filename"]).read_bytes()
 request = Request(
-    "http://model:5001/invocations",
+    base_url + "/invocations",
     data=payload,
     headers={"Content-Type": "application/octet-stream"},
     method="POST",
 )
 with urlopen(request, timeout=60) as response:
     prediction = json.load(response)
-assert prediction.get("prediction") in (0, 1), f"invalid prediction: {prediction}"
-assert prediction.get("class_name") in ("clean", "defective"), f"invalid class: {prediction}"
-confidence = prediction.get("confidence")
-assert isinstance(confidence, (int, float)) and math.isfinite(confidence) and 0 <= confidence <= 1, (
-    f"invalid confidence: {prediction}"
-)
 print(json.dumps({"health": health, "drift": drift, "inference": prediction}))
 `
 
 func pipeline(ctx context.Context, client *dagger.Client) error {
+	trainMetadataURL, err := objectURL(s3Endpoint, s3Bucket, "images/metadata.csv")
+	if err != nil {
+		return fmt.Errorf("training metadata URL: %w", err)
+	}
+	testMetadataURL, err := objectURL(s3Endpoint, s3Bucket, "test/metadata.csv")
+	if err != nil {
+		return fmt.Errorf("test metadata URL: %w", err)
+	}
+	downloadMetadata, err := downloadScript([]metadataFile{
+		{target: "data/images/metadata.csv", url: trainMetadataURL},
+		{target: "data/test/metadata.csv", url: testMetadataURL},
+	})
+	if err != nil {
+		return fmt.Errorf("metadata download script: %w", err)
+	}
+	modelURL, err := serviceURL(modelHost, appPort)
+	if err != nil {
+		return fmt.Errorf("model service URL: %w", err)
+	}
+
 	source := client.Host().Directory("..")
 	training := client.Container().
 		From("python:3.13-slim").
@@ -107,10 +115,13 @@ func pipeline(ctx context.Context, client *dagger.Client) error {
 	servingTest := client.Container().
 		From("python:3.13-slim").
 		WithDirectory("/test-data", training.Directory(projectDir+"/data/test")).
-		WithServiceBinding("model", service).
-		WithExec([]string{"python", "-c", servingContract})
+		WithServiceBinding(modelHost, service).
+		WithExec([]string{"python", "-c", servingRequests, modelURL})
 	output, err := servingTest.Stdout(ctx)
 	if err != nil {
+		return fmt.Errorf("serving requests failed: %w", err)
+	}
+	if err := checkServingResponse(output); err != nil {
 		return fmt.Errorf("serving integration checks failed: %w", err)
 	}
 	fmt.Println(output)
