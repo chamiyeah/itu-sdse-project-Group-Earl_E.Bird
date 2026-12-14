@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   smoke:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -17,6 +17,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: dagger/go.mod
+          cache-dependency-path: dagger/go.sum
 
       - name: Set up Dagger
         uses: dagger/dagger-for-github@8.0.0
