@@ -1,0 +1,3 @@
+['remote "azurestorage"']
+    url = azure://dvc-artifacts
+    account_name = earlebirddvcstore26
