@@ -25,6 +25,10 @@ jobs:
           go-version-file: dagger/go.mod
           cache-dependency-path: dagger/go.sum
 
+      - name: Run Go unit tests
+        working-directory: dagger
+        run: go test -v -cover ./...
+
       - name: Set up Dagger
         uses: dagger/dagger-for-github@8.0.0
         with:
