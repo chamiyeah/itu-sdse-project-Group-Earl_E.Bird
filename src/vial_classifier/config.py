@@ -1,6 +1,10 @@
 from dataclasses import dataclass
 import os
 
+# Name of each label: 0 = clean, 1 = defective, the same as the course's validator.
+# A tuple, so nobody can change it by mistake.
+CLASS_NAMES = ("clean", "defective")
+
 
 @dataclass(frozen=True)
 class Config:

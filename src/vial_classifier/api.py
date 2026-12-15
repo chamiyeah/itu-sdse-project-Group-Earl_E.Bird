@@ -9,13 +9,13 @@ from pathlib import Path
 import torch
 from fastapi import FastAPI, HTTPException, Request
 from PIL import Image
-from torchvision import transforms
 
 from vial_classifier.artifacts import (
     load_model_artifact,
     validate_model_artifact,
 )
 from vial_classifier.config import get_settings
+from vial_classifier.features.transforms import define_transforms
 
 settings = get_settings()
 _loaded_model = None
@@ -45,6 +45,16 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Vial Classifier", lifespan=lifespan)
 
 
+def _build_transform(metadata: dict[str, object]):
+    """Image transform applied before the model: the validation transform of the training."""
+    _, val_transforms = define_transforms(
+        tuple(metadata["image_size"]),
+        settings.transform_mean,
+        settings.transform_std,
+    )
+    return val_transforms
+
+
 def _predict(payload: bytes) -> dict[str, object]:
     try:
         image = Image.open(BytesIO(payload)).convert("RGB")
@@ -56,13 +66,7 @@ def _predict(payload: bytes) -> dict[str, object]:
 
     model, metadata = _load_model()  # Reuse cached model
 
-    transform = transforms.Compose(
-        [
-            transforms.Resize(tuple(metadata["image_size"])),
-            transforms.ToTensor(),
-            transforms.Normalize([0.5] * 3, [0.5] * 3),
-        ]
-    )
+    transform = _build_transform(metadata)
 
     with torch.no_grad():
         probability = torch.sigmoid(

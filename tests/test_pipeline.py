@@ -10,6 +10,7 @@ import torch
 
 from synthetic_data import make_synthetic_dataset
 from vial_classifier import pipeline
+from vial_classifier.artifacts import validate_model_artifact
 from vial_classifier.config import Config
 from vial_classifier.models.cnn import SimpleCNN
 from vial_classifier.pipeline import run_training
@@ -57,8 +58,11 @@ def test_run_training_smoke(tmp_path):
     assert not (tmp_path / "artifacts" / "image_statistics.json").exists()
 
     # The JSON files are valid
+    # Same labels in both files, and the same as the course's validator: 0 = clean
     with open("artifacts/class_names.json") as f:
-        assert json.load(f) == {"0": "good", "1": "defective"}
+        assert json.load(f) == {"0": "clean", "1": "defective"}
+    with open("artifacts/model_metadata.json") as f:
+        assert json.load(f)["class_names"] == ["clean", "defective"]
 
     with open("artifacts/drift_baseline_stats.json") as f:
         baseline = json.load(f)
@@ -69,7 +73,7 @@ def test_run_training_smoke(tmp_path):
     assert saved_results == result["test_results"]
 
     # The checkpoint has the keys of nb01 c37
-    checkpoint = torch.load("artifacts/vial_cnn_model.pth", weights_only=False)
+    checkpoint = torch.load("artifacts/vial_cnn_model.pth", weights_only=True)
     assert set(checkpoint) == {
         "model_state_dict", "architecture", "input_shape", "output_shape", "threshold", "num_classes",
     }
@@ -84,6 +88,8 @@ def test_run_training_smoke(tmp_path):
         "conv1.weight", "conv1.bias", "conv2.weight", "conv2.bias",
         "fc1.weight", "fc1.bias", "fc2.weight", "fc2.bias",
     }
+    # The API loads the same files through artifacts.py, also with weights_only=True
+    assert validate_model_artifact(Path("artifacts"))["valid"] is True
 
     # One MLflow run, closed, with the threshold parameter
     assert mlflow.active_run() is None
@@ -180,7 +186,7 @@ def test_logged_parameter_counts_match_the_trained_model(tmp_path):
 
     run_training(make_config(tmp_path))
 
-    checkpoint = torch.load("artifacts/vial_cnn_model.pth", weights_only=False)
+    checkpoint = torch.load("artifacts/vial_cnn_model.pth", weights_only=True)
     model = SimpleCNN()
     model.load_state_dict(checkpoint["model_state_dict"])
     expected = sum(p.numel() for p in model.parameters())

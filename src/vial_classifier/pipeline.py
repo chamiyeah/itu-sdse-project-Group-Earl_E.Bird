@@ -5,6 +5,7 @@ import mlflow
 import torch
 
 from vial_classifier.artifacts import ARTIFACT_METADATA_FILE
+from vial_classifier.config import CLASS_NAMES
 from vial_classifier.data.dataset import create_dataloaders, load_image_dataset, split_dataset
 from vial_classifier.drift.baseline import compute_baseline_statistics, log_baseline_to_mlflow
 from vial_classifier.export import export_model_pkl
@@ -43,7 +44,7 @@ def run_training(config):
     samples = load_image_dataset(config.image_data_dir, config.metadata_path)
 
     # Class names artifact (nb01 c19)
-    class_names = {0: "good", 1: "defective"}
+    class_names = {0: CLASS_NAMES[0], 1: CLASS_NAMES[1]}
     with open(config.class_names_path, "w") as f:
         json.dump(class_names, f, indent=2)
     print(f"Class names saved to {config.class_names_path}")
@@ -138,7 +139,7 @@ def run_training(config):
         artifact_metadata = {
             "model_type": SimpleCNN.__name__,
             "checkpoint": os.path.basename(config.pytorch_model_path),
-            "class_names": ["clean", "defective"],
+            "class_names": list(CLASS_NAMES),
             "threshold": float(optimal_threshold),
             "image_size": list(config.image_size),
             "metrics": test_results,
