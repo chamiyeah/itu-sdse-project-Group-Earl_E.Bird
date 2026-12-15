@@ -24,6 +24,11 @@ def test_model_artifact_can_be_saved_and_validated(tmp_path):
     assert result["valid"] is True
     assert result["output_shape"] == [1, 1]
     assert (artifact_dir / "vial_cnn_model.pth").exists()
+    # Same format and labels as the class_names.json written by run_training
+    class_names = json.loads((artifact_dir / "class_names.json").read_text())
+    assert class_names == {"0": "clean", "1": "defective"}
+    metadata = json.loads((artifact_dir / ARTIFACT_METADATA_FILE).read_text())
+    assert metadata["class_names"] == ["clean", "defective"]
 
 
 def test_training_checkpoint_dictionary_can_be_validated(tmp_path):

@@ -6,6 +6,7 @@ from typing import Any
 
 import torch
 
+from vial_classifier.config import CLASS_NAMES
 from vial_classifier.models.cnn import SimpleCNN
 
 ARTIFACT_METADATA_FILE = "model_metadata.json"
@@ -25,7 +26,7 @@ def save_model_artifact(
     metadata = {
         "model_type": "SimpleCNN",
         "checkpoint": checkpoint_path.name,
-        "class_names": ["clean", "defective"],
+        "class_names": list(CLASS_NAMES),
         "threshold": threshold,
         "image_size": list(image_size),
         "metrics": metrics,
@@ -33,8 +34,10 @@ def save_model_artifact(
     (output_dir / ARTIFACT_METADATA_FILE).write_text(
         json.dumps(metadata, indent=2, sort_keys=True) + "\n"
     )
+    # Same format as the class_names.json written by run_training
+    class_names = {0: CLASS_NAMES[0], 1: CLASS_NAMES[1]}
     (output_dir / "class_names.json").write_text(
-        json.dumps(metadata["class_names"], indent=2) + "\n"
+        json.dumps(class_names, indent=2) + "\n"
     )
     return output_dir
 
@@ -53,7 +56,7 @@ def load_model_artifact(
         raise FileNotFoundError(f"Model checkpoint not found: {checkpoint_path}")
 
     model = SimpleCNN().to(device)
-    checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=False)
+    checkpoint = torch.load(checkpoint_path, map_location=device, weights_only=True)
     state_dict = checkpoint["model_state_dict"] if isinstance(checkpoint, dict) and "model_state_dict" in checkpoint else checkpoint
     model.load_state_dict(state_dict)
     model.eval()
