@@ -155,9 +155,12 @@ def create_dataloaders(train_samples, val_samples, test_samples, train_transform
     val_data = GlassVialDataset(list(val_paths), list(val_labels), val_transforms)
     test_data = GlassVialDataset(list(test_paths), list(test_labels), val_transforms)
 
-    # num_workers must stay 0 to match the notebook: the augmentations draw from the
-    # global torch generator, and dropout draws from it too. With worker processes the
-    # augmentations would use per-worker generators, so the trained model would change.
+    # num_workers=0 (the default) matches the notebook: the augmentations draw from the
+    # global torch generator, like dropout does. With num_workers > 0 each worker process
+    # gets its own generator for the augmentations, so the trained model differs from
+    # the notebook's: a declared deviation, set from Config (VIAL_NUM_WORKERS).
+    # The notebook's reason for 0 (a class defined in a notebook cannot be pickled
+    # to the workers) does not apply here: GlassVialDataset lives in this module.
     train_loader = DataLoader(train_data, batch_size=batch_size, shuffle=True, num_workers=num_workers, pin_memory=True)
     val_loader = DataLoader(val_data, batch_size=batch_size, shuffle=False, num_workers=num_workers, pin_memory=True)
     test_loader = DataLoader(test_data, batch_size=batch_size, shuffle=False, num_workers=num_workers, pin_memory=True)

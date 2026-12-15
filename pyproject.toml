@@ -15,10 +15,11 @@ dependencies = [
     "pillow",
     "mlflow",
     "boto3",
+    "cloudpickle",
 ]
 
 [project.optional-dependencies]
-dev = ["cookiecutter", "pytest"]
+dev = ["cookiecutter", "pytest", "httpx"]
 serve = ["fastapi", "uvicorn[standard]", "torchvision"]
 
 [project.scripts]

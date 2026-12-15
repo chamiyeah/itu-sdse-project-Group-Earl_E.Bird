@@ -80,6 +80,11 @@ func pipeline(ctx context.Context, client *dagger.Client) error {
 		WithExec([]string{"python", "-c", downloadMetadata}).
 		WithExec([]string{"vial-pipeline", "test"}).
 		WithExec([]string{"vial-pipeline", "acquire"}).
+		// Train with 2 DataLoader workers: this reproduces the course's reference
+		// result (confusion matrix [[24,0],[13,75]]); with 0 workers the CI model
+		// collapsed to a constant prediction. Set after "test" so the unit tests
+		// keep the default.
+		WithEnvVariable("VIAL_NUM_WORKERS", "2").
 		WithExec([]string{"vial-pipeline", "train"}).
 		WithExec([]string{"vial-pipeline", "validate"})
 

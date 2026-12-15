@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   train-and-validate:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -23,6 +23,7 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: dagger/go.mod
+          cache-dependency-path: dagger/go.sum
 
       - name: Set up Dagger
         uses: dagger/dagger-for-github@8.0.0
@@ -33,6 +34,17 @@ jobs:
         working-directory: dagger
         run: go run .
 
+      # Collect Docker diagnostics if Dagger fails
+      - name: Diagnose Dagger engine failure
+        if: failure()
+        run: |
+          echo "=== Docker containers ==="
+          docker ps -a
+          echo "=== Dagger engine logs ==="
+          docker logs dagger-engine-v0.19.3 2>&1 || true
+          echo "=== Docker system information ==="
+          docker info
+
       - name: Upload validated model artifact
         uses: actions/upload-artifact@v4
         with:
@@ -40,10 +52,22 @@ jobs:
           path: artifacts/
           if-no-files-found: error
 
+      - name: Upload model.pkl for the course validator
+        uses: actions/upload-artifact@v4
+        with:
+          name: model
+          path: artifacts/model/model.pkl
+          if-no-files-found: error
+
+      - name: Validate model.pkl with the course action
+        uses: lasselundstenjensen/itu-sdse-project-model-validator@v2
+        with:
+          artifact_name: model
+
   publish-image:
     if: github.event_name == 'push'
     needs: train-and-validate
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write

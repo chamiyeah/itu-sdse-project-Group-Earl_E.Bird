@@ -14,6 +14,9 @@ class Config:
     early_stop_patience: int = 2
     scheduler_patience: int = 3
     random_state: int = 42
+    # DataLoader worker processes. 0 = load images in the main process, like
+    # the notebook. More than 0 changes which model is trained (see dataset.py).
+    num_workers: int = 0
 
     # Image specifications
     image_size: tuple = (64, 64)
@@ -44,6 +47,11 @@ class Config:
     @property
     def pytorch_model_path(self):
         return self.artifact_dir + "/vial_cnn_model.pth"
+
+    @property
+    def model_pkl_path(self):
+        # In its own folder: the validator wants an artifact with only this file
+        return self.artifact_dir + "/model/model.pkl"
 
     @property
     def model_results_path(self):
@@ -81,6 +89,7 @@ def get_settings() -> Config:
         "VIAL_BATCH_SIZE": ("batch_size", int),
         "VIAL_LEARNING_RATE": ("learning_rate", float),
         "VIAL_RANDOM_STATE": ("random_state", int),
+        "VIAL_NUM_WORKERS": ("num_workers", int),
         "VIAL_ARTIFACT_DIR": ("artifact_dir", str),
         "VIAL_MLFLOW_STATE_DIR": ("mlflow_state_dir", str),
         "VIAL_EXPERIMENT_NAME": ("experiment_name", str),
@@ -89,4 +98,8 @@ def get_settings() -> Config:
     for variable, (field, converter) in converters.items():
         if variable in os.environ:
             values[field] = converter(os.environ[variable])
+    # int() already rejects text like "two"; a negative number of workers
+    # would only fail later inside DataLoader, so we reject it here.
+    if values.get("num_workers", 0) < 0:
+        raise ValueError(f"VIAL_NUM_WORKERS must be an integer >= 0, got {values['num_workers']}")
     return Config(**values)
