@@ -115,7 +115,8 @@ func pipeline(ctx context.Context, client *dagger.Client) error {
 		AsService()
 
 	servingTest := client.Container().
-		From("python:3.13-slim").
+		//From("python:3.13-slim").
+		From("mirror.gcr.io/library/python:3.13-slim"). // Workaround for docker failing due to rate limit hit. thris download from mirror
 		WithDirectory("/test-data", training.Directory(projectDir+"/data/test")).
 		WithServiceBinding(modelHost, service).
 		WithExec([]string{"python", "-c", servingRequests, modelURL})
