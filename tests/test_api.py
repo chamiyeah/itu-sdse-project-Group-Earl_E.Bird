@@ -10,7 +10,7 @@ This file automatically verifies that our vial classifier API
 behaves correctly when receiving requests and starting up.
 
 
-THE FIVE TESTS:
+THE TESTS:
 1. test_health_endpoint
    Checks that /health returns HTTP 200 and {"status": "ok"}.
 
@@ -27,8 +27,23 @@ THE FIVE TESTS:
    Checks that FastAPI refuses to start.
 
 5. test_drift_returns_baseline
-   Creates a temporary baseline JSON file.
-   Checks that /drift returns its contents correctly.
+   Creates a temporary baseline JSON file, with no inference log.
+   Checks that /drift returns the baseline-only answer.
+
+6. test_invocation_is_logged
+   Checks that /invocations appends timestamp, prediction and the raw
+   sigmoid confidence to the inference log.
+
+7. test_drift_assesses_logged_requests
+   Sends two images, then checks that /drift runs the KS tests over them.
+
+8. test_drift_ignores_logs_older_than_days
+   Old log entries fall outside the window: baseline-only answer.
+
+9. test_drift_without_baseline_returns_503
+
+The autouse fixture points the baseline and the inference log to a temporary
+folder, so the tests never write into the real artifacts/ folder!!!
 
 HOW TO RUN:
 Activate the mlops environment and run:
@@ -63,8 +78,57 @@ HOW IT WORKS:
 '''
 
 
+import io
+import json
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace  # Create temporary test settings
+from unittest.mock import Mock  # Simulate the CNN
+
+import pytest
+import torch
 from fastapi.testclient import TestClient  # Simulate HTTP requests
+from PIL import Image
+
 from vial_classifier import api  # Import our FastAPI application
+
+BASELINE = {
+    "image_statistics": {"mean_r": -2.1},
+    "class_distribution": {"class_0_count": 24, "class_1_count": 88, "total": 112},
+    "confidence_statistics": {"mean": 0.7, "std": 0.3, "min": 0.0, "max": 1.0},
+}
+METADATA = {
+    "image_size": [64, 64],
+    "threshold": 0.5,
+    "class_names": ["clean", "defective"],
+}
+
+
+@pytest.fixture(autouse=True)
+def test_settings(monkeypatch, tmp_path):
+    """Keep the real model settings, but put baseline and log in tmp_path."""
+    real = api.settings
+    settings = SimpleNamespace(
+        artifact_dir=real.artifact_dir,
+        transform_mean=real.transform_mean,
+        transform_std=real.transform_std,
+        drift_baseline_stats_path=str(tmp_path / "drift_baseline_stats.json"),
+        inference_log_path=str(tmp_path / "inference_log.json"),
+    )
+    monkeypatch.setattr(api, "settings", settings)
+    return settings
+
+
+def jpeg_bytes():
+    buffer = io.BytesIO()
+    Image.new("RGB", (64, 64), color="white").save(buffer, format="JPEG")
+    return buffer.getvalue()
+
+
+def mock_model(monkeypatch, logit=0.0):
+    """Skip startup validation and serve a CNN that always returns `logit`."""
+    monkeypatch.setattr(api, "validate_model_artifact", lambda path: None)
+    model = Mock(return_value=torch.tensor([[logit]]))
+    monkeypatch.setattr(api, "_load_model", lambda: (model, METADATA))
 
 
 def test_health_endpoint(monkeypatch):
@@ -150,35 +214,116 @@ def test_startup_rejects_invalid_artifacts(monkeypatch):
             pass
 
 
-def test_drift_returns_baseline(monkeypatch, tmp_path):
-    """Check that the drift endpoint returns stored baseline data."""
-    import json
-    from types import SimpleNamespace  # Create temporary test settings
-
-    # Create a fake baseline with known values.
+def test_drift_returns_baseline(monkeypatch, test_settings):
+    """Without logged requests, /drift returns the stored baseline only."""
     baseline = {"class_distribution": {"total": 9}}
-    baseline_file = tmp_path / "drift_baseline_stats.json"
-    baseline_file.write_text(json.dumps(baseline))
-
-    # Temporarily replace API settings with our test configuration.
-    monkeypatch.setattr(
-        api,
-        "settings",
-        SimpleNamespace(
-            artifact_dir=api.settings.artifact_dir,  # Keep original model directory
-            drift_baseline_stats_path=baseline_file,  # Use fake baseline file
-        ),
-    )
+    with open(test_settings.drift_baseline_stats_path, "w") as f:
+        json.dump(baseline, f)
 
     # Bypass model loading to isolate the drift endpoint.
     monkeypatch.setattr(api, "validate_model_artifact", lambda path: None)
     monkeypatch.setattr(api, "_load_model", lambda: (None, {}))
 
-    # Request baseline statistics.
     with TestClient(api.app) as client:
         response = client.get("/drift")
 
-    # Verify the response.
     assert response.status_code == 200
     assert response.json()["status"] == "baseline_only"
+    assert response.json()["overall_drift_detected"] is False
+    assert response.json()["num_samples"] == 0
     assert response.json()["baseline"] == baseline
+
+
+def test_invocation_is_logged(monkeypatch, test_settings):
+    # logit 2.0 -> sigmoid 0.8808: defective, returned confidence 0.8808
+    mock_model(monkeypatch, logit=2.0)
+
+    with TestClient(api.app) as client:
+        client.post("/invocations", content=jpeg_bytes())
+        client.post("/invocations", content=jpeg_bytes())
+
+    with open(test_settings.inference_log_path) as f:
+        logs = json.load(f)
+    assert len(logs) == 2
+    assert set(logs[0]) == {"timestamp", "prediction", "confidence"}
+    assert logs[0]["prediction"] == 1
+    assert logs[0]["confidence"] == pytest.approx(torch.sigmoid(torch.tensor(2.0)).item())
+    assert datetime.fromisoformat(logs[0]["timestamp"]).tzinfo is not None
+
+
+def test_clean_prediction_logs_the_raw_probability(monkeypatch, test_settings):
+    #The response gives 1 - p for clean, but the log keeps p like the baseline does.
+    mock_model(monkeypatch, logit=-2.0)
+
+    with TestClient(api.app) as client:
+        body = client.post("/invocations", content=jpeg_bytes()).json()
+
+    with open(test_settings.inference_log_path) as f:
+        logged = json.load(f)[0]
+    assert body["prediction"] == logged["prediction"] == 0
+    assert logged["confidence"] == pytest.approx(1 - body["confidence"])
+
+
+def test_invalid_image_is_not_logged(monkeypatch, test_settings):
+    mock_model(monkeypatch)
+
+    with TestClient(api.app) as client:
+        client.post("/invocations", content=b"not a real image")
+
+    assert not api.Path(test_settings.inference_log_path).exists()
+
+
+def test_drift_assesses_logged_requests(monkeypatch, test_settings):
+    with open(test_settings.drift_baseline_stats_path, "w") as f:
+        json.dump(BASELINE, f)
+    mock_model(monkeypatch, logit=2.0)
+
+    with TestClient(api.app) as client:
+        client.post("/invocations", content=jpeg_bytes())
+        client.post("/invocations", content=jpeg_bytes())
+        response = client.get("/drift")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "drift_assessed"
+    assert body["num_samples"] == 2
+    assert isinstance(body["overall_drift_detected"], bool)
+    assert body["class_distribution"] == {"class_0_count": 0, "class_1_count": 2, "total": 2}
+    assert 0 <= body["confidence_drift"]["ks_pvalue"] <= 1
+    assert 0 <= body["class_distribution_drift"]["ks_pvalue"] <= 1
+    assert body["baseline"] == BASELINE
+
+
+def test_drift_ignores_logs_older_than_days(monkeypatch, test_settings):
+    with open(test_settings.drift_baseline_stats_path, "w") as f:
+        json.dump(BASELINE, f)
+    old = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+    with open(test_settings.inference_log_path, "w") as f:
+        json.dump([{"timestamp": old, "prediction": 1, "confidence": 0.9}], f)
+    mock_model(monkeypatch)
+
+    with TestClient(api.app) as client:
+        default_window = client.get("/drift").json()
+        wide_window = client.get("/drift", params={"days": 30}).json()
+
+    assert default_window["status"] == "baseline_only"
+    assert wide_window["status"] == "drift_assessed"
+    assert wide_window["num_samples"] == 1
+
+
+def test_drift_rejects_days_below_1(monkeypatch):
+    mock_model(monkeypatch)
+
+    with TestClient(api.app) as client:
+        response = client.get("/drift", params={"days": 0})
+
+    assert response.status_code == 422
+
+
+def test_drift_without_baseline_returns_503(monkeypatch):
+    mock_model(monkeypatch)
+
+    with TestClient(api.app) as client:
+        response = client.get("/drift")
+
+    assert response.status_code == 503
