@@ -19,8 +19,8 @@ const (
 	s3Bucket   = "data"
 )
 
-// servingRequests calls the three routes of the model service and prints the
-// answers as one JSON object. The base URL is its first argument. The content of
+// servingRequests calls /health, /invocations and then /drift of the model - in order!1!
+// service and prints the answers as one JSON object. The base URL is its first argument. The content of
 // the answers is checked later, in Go, by checkServingResponse.
 const servingRequests = `import csv
 import json
@@ -35,7 +35,6 @@ def get_json(path):
         return json.load(response)
 
 health = get_json("/health")
-drift = get_json("/drift")
 
 with open("/test-data/metadata.csv", newline="") as metadata:
     sample = next(csv.DictReader(metadata))
@@ -48,6 +47,9 @@ request = Request(
 )
 with urlopen(request, timeout=60) as response:
     prediction = json.load(response)
+
+# After /invocations, so /drift must count the request just logged
+drift = get_json("/drift")
 print(json.dumps({"health": health, "drift": drift, "inference": prediction}))
 `
 

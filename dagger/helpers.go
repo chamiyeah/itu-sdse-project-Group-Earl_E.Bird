@@ -80,13 +80,15 @@ func serviceURL(host string, port int) (string, error) {
 }
 
 // servingResponse is the JSON printed by servingRequests: one answer per route.
-// Prediction and Confidence are pointers because a missing field must be an
+// Prediction, Confidence, OverallDrift and NumSamples are pointers because a missing field must be an
 // error: without the pointer it would look like 0, which is a valid value.
 type servingResponse struct {
 	Health map[string]string `json:"health"`
 	Drift  struct {
-		Status   string `json:"status"`
-		Baseline struct {
+		Status       string `json:"status"`
+		OverallDrift *bool  `json:"overall_drift_detected"`
+		NumSamples   *int   `json:"num_samples"`
+		Baseline     struct {
 			ImageStatistics map[string]any `json:"image_statistics"`
 		} `json:"baseline"`
 	} `json:"drift"`
@@ -109,8 +111,16 @@ func checkServingResponse(output string) error {
 		return fmt.Errorf("unexpected health response: %v", response.Health)
 	}
 
-	if response.Drift.Status != "baseline_only" {
+	// The script calls /invocations before /drift, so the drift check must
+	// have run over at least that one logged request.
+	if response.Drift.Status != "drift_assessed" {
 		return fmt.Errorf("invalid drift status: %q", response.Drift.Status)
+	}
+	if response.Drift.NumSamples == nil || *response.Drift.NumSamples < 1 {
+		return errors.New("drift reports no logged request after /invocations")
+	}
+	if response.Drift.OverallDrift == nil {
+		return errors.New("drift has no overall_drift_detected")
 	}
 	if response.Drift.Baseline.ImageStatistics == nil {
 		return errors.New("drift baseline has no image_statistics")
