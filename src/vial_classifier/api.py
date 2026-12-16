@@ -3,11 +3,12 @@
 
 import json
 from contextlib import asynccontextmanager  # Manage startup validation
+from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 
 import torch
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from PIL import Image
 
 from vial_classifier.artifacts import (
@@ -15,6 +16,12 @@ from vial_classifier.artifacts import (
     validate_model_artifact,
 )
 from vial_classifier.config import get_settings
+from vial_classifier.drift.detection import (
+    DEFAULT_DAYS,
+    append_inference_log,
+    detect_drift,
+    load_inference_logs,
+)
 from vial_classifier.features.transforms import define_transforms
 
 settings = get_settings()
@@ -76,6 +83,18 @@ def _predict(payload: bytes) -> dict[str, object]:
     threshold = float(metadata["threshold"])
     label = int(probability >= threshold)
 
+    # Log the raw sigmoid output, like the notebook: the drift baseline's
+    # confidence_statistics are computed on that value, not on the returned
+    # confidence of the predicted class. 
+    append_inference_log(
+        settings.inference_log_path,
+        {
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "prediction": label,
+            "confidence": probability,
+        },
+    )
+
     return {
         "prediction": label,
         "class_name": metadata["class_names"][label],
@@ -94,7 +113,8 @@ async def invocations(request: Request) -> dict[str, object]:
 
 
 @app.get("/drift")
-def drift() -> dict[str, object]:
+def drift(days: int = Query(default=DEFAULT_DAYS, ge=1)) -> dict[str, object]:
+    """Compare the requests logged in the last `days` days with the training baseline."""
     baseline_path = Path(settings.drift_baseline_stats_path)
 
     if not baseline_path.is_file():
@@ -103,9 +123,20 @@ def drift() -> dict[str, object]:
             detail="Drift baseline is unavailable",
         )
 
-    return {
-        "overall_drift_detected": False,
-        "status": "baseline_only",
-        "baseline": json.loads(baseline_path.read_text()),
-        "reason": "No inference log configured; drift cannot yet be assessed",
-    }
+    baseline = json.loads(baseline_path.read_text())
+    result = detect_drift(
+        load_inference_logs(settings.inference_log_path),
+        days=days,
+        baseline_stats=baseline,
+    )
+
+    if result["num_samples"] == 0:
+        return {
+            "overall_drift_detected": False,
+            "status": "baseline_only",
+            "num_samples": 0,
+            "baseline": baseline,
+            "reason": f"No inference requests logged in the last {days} days; drift cannot yet be assessed",
+        }
+
+    return {"status": "drift_assessed", **result, "baseline": baseline}

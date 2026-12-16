@@ -114,7 +114,7 @@ dagger pipeline install the project, then runs the test suite > retrieves the
 training and test metadata and images from the public object store >
 trains the model using the full configured dataset, validates the resulting
 artifact, checks `/health` and a real `/invocations` request, and verifies that
-`/drift` returns the training baseline.
+`/drift` then reports drift results over at least that one logged request.
 validated model artifacts are exported to `artifacts/`.
 
 Dagger pins CPU-only PyTorch wheels and reuses the training environment for
@@ -130,7 +130,19 @@ GitHub Container Registry as
 Pull requests run the training and serving checks without publishing an image. Pushing a version tag such as `v1.2.3` publishes the same image with `v1.2.3`, `latest`, and its commit-SHA tag.
  Lowercase only !
 
-## todo
-since the service does not yet retain inference logs, `/drift` reports the baseline and indicates that current drift cannot be assessed!!!
+## Drift detection
+
+Every successful `/invocations` call appends the timestamp, the predicted class
+and the raw sigmoid output to `artifacts/inference_log.json` (the raw output,
+not the returned confidence, because the baseline statistics use it).
+
+`GET /drift?days=7` compares the requests logged in the last `days` days with
+`artifacts/drift_baseline_stats.json` using two-sample KS tests
+(`scipy.stats.ks_2samp`) on the confidences and the predicted classes, as in
+`notebooks/02_deployment.ipynb`. The answer has `status: "drift_assessed"`,
+`overall_drift_detected`, `num_samples` and the result of each test. With no
+logged requests in the window it answers `status: "baseline_only"` with the
+baseline. The log lives in the container, so it starts empty after every
+restart or redeploy.
 
 > This model artifact can then be picked up by the [action provided](https://github.com/lasselundstenjensen/itu-sdse-project-model-validator), which will run some inference tests to ensure that the correct model was trained. !!!
