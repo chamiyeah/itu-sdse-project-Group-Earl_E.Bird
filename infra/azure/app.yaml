@@ -6,25 +6,25 @@
 # visibility) so Azure can pull it without credentials. If you keep it private,
 # add a `registries` entry plus a secret (see the note below the spec).
 #
-# Placeholders to fill in from your pipeline / Azure setup:
-#   __OWNER__            GitHub user or org, lowercased (ghcr.io/__OWNER__/model-serve)
-#   __TAG__              exact image tag your pipeline pushed (e.g. commit SHA)
-#   __SUBSCRIPTION_ID__  your Azure subscription ID
-#   __RESOURCE_GROUP__   resource group holding the Container Apps environment
-#   __ENVIRONMENT__      name of the Container Apps environment
+# Deployment configuration for Earl E. Bird.
+# Azure Container App: earl-e-bird-api
+# Resource group: earl-e-bird-rg
+# Container Apps environment: earl-e-bird-env
 #
-# Deploy with:
-#   az containerapp create -g __RESOURCE_GROUP__ --yaml azure-app.yml
-#   (use `az containerapp update ... --yaml` for later changes)
+# The image is built and published by GitHub Actions to GHCR.
+# Deploy updates to the existing app; do not create a second app.
+#
+# Deployment command (from the repository root):
+# az containerapp update --name earl-e-bird-api --resource-group earl-e-bird-rg --yaml infra/azure/app.yaml
 
-name: mlops-itu-jtk
+
+name: earl-e-bird-api
 type: Microsoft.App/containerApps
-# Frankfurt equivalent of fra1. Must match the environment's region.
+# Azure region: Norway East, matching our Container Apps environment.
 location: Norway East
 
 properties:
-  managedEnvironmentId: /subscriptions/__SUBSCRIPTION_ID__/resourceGroups/__RESOURCE_GROUP__/providers/Microsoft.App/managedEnvironments/__ENVIRONMENT__
-
+  managedEnvironmentId: /subscriptions/b1b93a1f-d93e-4a6e-a3cb-44f4b284cc72/resourceGroups/earl-e-bird-rg/providers/Microsoft.App/managedEnvironments/earl-e-bird-env
   configuration:
     # There is no per-path ingress routing to configure: a Container App has a
     # single ingress that sends ALL paths (/invocations, /infer, /health,
@@ -38,13 +38,13 @@ properties:
 
   template:
     containers:
-      - name: model-serve
-        image: ghcr.io/__OWNER__/model-serve:__TAG__
+      - name: earl-e-bird-api
+        image: ghcr.io/chamiyeah/earl.e-bird-vial-classifier:sha-ef9741d
         resources:
           # Consumption plan only allows fixed CPU/memory pairs; 1 vCPU
           # pairs with 2Gi. For 1Gi of RAM use cpu: 0.5 instead.
-          cpu: 1.0
-          memory: 2Gi
+          cpu: 0.5
+          memory: 1Gi
         probes:
           # Model loading is slow, so a startup probe holds off the other
           # probes until /health first succeeds (~30s + 10 x 10s = up to 130s).
@@ -66,8 +66,9 @@ properties:
             failureThreshold: 3
 
     scale:
-      # Keep one replica always running so you don't pay a slow cold start
-      # (model reload) after scaling to zero. Inference log files live in the
-      # container and are lost on every redeploy, same as before.
-      minReplicas: 1
+      # Scale to zero when idle to conserve Azure student credits.
+      # The first request may experience a cold start.
+      # Inference logs are stored inside the container and may be lost
+      # when the replica is replaced or the application is redeployed.
+      minReplicas: 0
       maxReplicas: 1
