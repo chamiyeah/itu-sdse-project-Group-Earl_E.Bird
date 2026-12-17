@@ -111,13 +111,17 @@ func checkServingResponse(output string) error {
 		return fmt.Errorf("unexpected health response: %v", response.Health)
 	}
 
-	// The script calls /invocations before /drift, so the drift check must
-	// have run over at least that one logged request.
+	// The script calls /invocations once before /drift, so the log must hold
+	// exactly that request. More than one means that something else, like a
+	// unit test, wrote into the log that goes into the serving image.
 	if response.Drift.Status != "drift_assessed" {
 		return fmt.Errorf("invalid drift status: %q", response.Drift.Status)
 	}
-	if response.Drift.NumSamples == nil || *response.Drift.NumSamples < 1 {
-		return errors.New("drift reports no logged request after /invocations")
+	if response.Drift.NumSamples == nil {
+		return errors.New("drift has no num_samples")
+	}
+	if *response.Drift.NumSamples != 1 {
+		return fmt.Errorf("drift reports %d logged requests after one /invocations, want 1", *response.Drift.NumSamples)
 	}
 	if response.Drift.OverallDrift == nil {
 		return errors.New("drift has no overall_drift_detected")

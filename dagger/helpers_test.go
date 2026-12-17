@@ -170,10 +170,11 @@ func TestCheckServingResponse(t *testing.T) {
 		{name: "health is empty", output: response(`{}`, drift, inference), wantErr: true},
 		{name: "health has another field", output: response(`{"status": "ok", "x": "y"}`, drift, inference), wantErr: true},
 
-		{name: "drift detected", output: response(health, `{"status": "drift_assessed", "overall_drift_detected": true, "num_samples": 3, "baseline": {"image_statistics": {"mean_r": -2.1}}}`, inference)},
+		{name: "drift detected", output: response(health, `{"status": "drift_assessed", "overall_drift_detected": true, "num_samples": 1, "baseline": {"image_statistics": {"mean_r": -2.1}}}`, inference)},
 		{name: "unknown drift status", output: response(health, `{"status": "unknown", "overall_drift_detected": false, "num_samples": 1, "baseline": {"image_statistics": {"mean_r": -2.1}}}`, inference), wantErr: true},
 		{name: "drift is baseline only", output: response(health, `{"status": "baseline_only", "overall_drift_detected": false, "num_samples": 0, "baseline": {"image_statistics": {"mean_r": -2.1}}}`, inference), wantErr: true},
 		{name: "drift has 0 samples", output: response(health, `{"status": "drift_assessed", "overall_drift_detected": false, "num_samples": 0, "baseline": {"image_statistics": {"mean_r": -2.1}}}`, inference), wantErr: true},
+		{name: "drift has 2 samples", output: response(health, `{"status": "drift_assessed", "overall_drift_detected": false, "num_samples": 2, "baseline": {"image_statistics": {"mean_r": -2.1}}}`, inference), wantErr: true},
 		{name: "drift without num_samples", output: response(health, `{"status": "drift_assessed", "overall_drift_detected": false, "baseline": {"image_statistics": {"mean_r": -2.1}}}`, inference), wantErr: true},
 		{name: "drift without overall_drift_detected", output: response(health, `{"status": "drift_assessed", "num_samples": 1, "baseline": {"image_statistics": {"mean_r": -2.1}}}`, inference), wantErr: true},
 		{name: "drift without baseline", output: response(health, `{"status": "drift_assessed", "overall_drift_detected": false, "num_samples": 1}`, inference), wantErr: true},
