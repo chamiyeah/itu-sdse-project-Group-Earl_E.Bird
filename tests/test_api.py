@@ -94,6 +94,7 @@ from vial_classifier import api  # Import our FastAPI application
 BASELINE = {
     "image_statistics": {"mean_r": -2.1},
     "class_distribution": {"class_0_count": 24, "class_1_count": 88, "total": 112},
+    "prediction_distribution": {"pred_0_count": 24, "pred_1_count": 88, "total": 112},
     "confidence_statistics": {"mean": 0.7, "std": 0.3, "min": 0.0, "max": 1.0},
 }
 METADATA = {

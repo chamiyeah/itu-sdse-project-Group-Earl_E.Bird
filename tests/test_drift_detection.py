@@ -21,6 +21,7 @@ NOW = datetime(2026, 12, 16, 12, 0, tzinfo=timezone.utc)
 
 BASELINE = {
     "class_distribution": {"class_0_count": 24, "class_1_count": 88, "total": 112},
+    "prediction_distribution": {"pred_0_count": 24, "pred_1_count": 88, "total": 112},
     "confidence_statistics": {"mean": 0.7, "std": 0.3, "min": 0.0, "max": 1.0},
 }
 
@@ -161,6 +162,19 @@ def test_flipped_predictions_show_drift():
     assert result["ks_pvalue"] < KS_PVALUE_THRESHOLD
 
 
+def test_predictions_are_compared_with_the_predicted_classes_not_the_labels():
+    """The model predicts more clean vials than there are: that is not drift."""
+    baseline = {
+        "class_distribution": {"class_0_count": 22, "class_1_count": 86, "total": 108},
+        "prediction_distribution": {"pred_0_count": 40, "pred_1_count": 68, "total": 108},
+    }
+    predictions = [0] * 400 + [1] * 680  # same proportions as prediction_distribution
+
+    result = check_class_distribution_drift(predictions, baseline, rng=rng())
+
+    assert result["drift_detected"] is False
+
+
 #detect drift
 def test_detect_drift_without_logs():
     result = detect_drift([], baseline_stats=BASELINE, now=NOW)
@@ -207,3 +221,13 @@ def test_detect_drift_result_is_json_serializable():
     result = detect_drift(logs, baseline_stats=BASELINE, rng=rng(), now=NOW)
 
     assert json.loads(json.dumps(result)) == result
+
+
+def test_detect_drift_gives_the_same_answer_every_time():
+    """Without an rng argument, like in the API, the random baseline samples are fixed."""
+    logs = [log(1, 0.9), log(0, 0.2), log(1, 0.8), log(1, 0.6)] * 10
+
+    first = detect_drift(logs, baseline_stats=BASELINE, now=NOW)
+    second = detect_drift(logs, baseline_stats=BASELINE, now=NOW)
+
+    assert first == second

@@ -13,6 +13,8 @@ from scipy.stats import ks_2samp
 DEFAULT_DAYS = 7
 KS_PVALUE_THRESHOLD = 0.05
 MEAN_DIFF_THRESHOLD = 0.1
+# Seed of the random baseline samples: the same log always gives the same answer
+BASELINE_SEED = 42
 
 
 def append_inference_log(log_path, entry):
@@ -81,8 +83,8 @@ def check_confidence_drift(current_confidences, baseline_stats, threshold=KS_PVA
     """KS test of the current confidence scores against the baseline.
 
     The baseline keeps only mean and std, so baseline samples are drawn from a
-    normal distribution with those values. rng defaults to the global
-    np.random, like the notebook; tests pass a seeded Generator.
+    normal distribution with those values. rng defaults to a generator with
+    a fixed seed (the notebook uses the global np.random).
     """
     if not baseline_stats or "confidence_statistics" not in baseline_stats:
         return _no_test_result(threshold)
@@ -91,7 +93,7 @@ def check_confidence_drift(current_confidences, baseline_stats, threshold=KS_PVA
     if len(current) < 2:
         return _no_test_result(threshold)
 
-    rng = rng if rng is not None else np.random
+    rng = rng if rng is not None else np.random.default_rng(BASELINE_SEED)
     baseline = baseline_stats["confidence_statistics"]
     baseline_mean = baseline["mean"]
     baseline_std = baseline["std"]
@@ -116,19 +118,21 @@ def check_confidence_drift(current_confidences, baseline_stats, threshold=KS_PVA
 
 
 def check_class_distribution_drift(predictions, baseline_stats, threshold=KS_PVALUE_THRESHOLD, rng=None):
-    # KS test of the predicted class distribution against the baseline class distribution
-    if not baseline_stats or "class_distribution" not in baseline_stats:
+    # KS test of the predicted classes against the classes predicted on the validation set.
+    # The notebook uses class_distribution, which counts the true labels: the model's own
+    # errors would then look like drift.
+    if not baseline_stats or "prediction_distribution" not in baseline_stats:
         return _no_test_result(threshold)
 
     if len(predictions) == 0:
         return _no_test_result(threshold)
 
-    rng = rng if rng is not None else np.random
-    baseline = baseline_stats["class_distribution"]
+    rng = rng if rng is not None else np.random.default_rng(BASELINE_SEED)
+    baseline = baseline_stats["prediction_distribution"]
     baseline_total = baseline["total"]
     baseline_dist = np.array([
-        baseline["class_0_count"] / baseline_total,
-        baseline["class_1_count"] / baseline_total,
+        baseline["pred_0_count"] / baseline_total,
+        baseline["pred_1_count"] / baseline_total,
     ])
 
     baseline_samples = rng.choice([0, 1], size=baseline_total, p=baseline_dist)
