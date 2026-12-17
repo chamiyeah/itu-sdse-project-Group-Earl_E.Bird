@@ -5,6 +5,12 @@ import pytest
 
 from vial_classifier.tracking import setup_mlflow_tracking
 
+# Dagger sets VIAL_ARTIFACT_DIR to the real artifacts folder. Without it the
+# paths are relative ("artifacts/..."), so they end up in the tmp_path of each
+# test (see isolate_test_state). It must be removed here, before the test files
+# import the API, because the API reads its settings at import time.
+os.environ.pop("VIAL_ARTIFACT_DIR", None)
+
 
 @pytest.fixture(autouse=True)
 def isolate_test_state(tmp_path, monkeypatch):
