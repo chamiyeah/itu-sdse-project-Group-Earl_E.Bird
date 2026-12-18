@@ -24,7 +24,6 @@ const (
 
 // servingRequests calls /health, /invocations and then /drift of the model service, in that order, and prints the answers as one JSON object. The base
 // URL is its first argument. The content of the answers is checked later, in Go, by checkServingResponse.
-
 const servingRequests = `import csv
 import json
 import sys
@@ -59,9 +58,7 @@ print(json.dumps({"health": health, "drift": drift, "inference": prediction}))
 // Stages.
 // Each one takes the container from the stage before and returns a new one, so they can be read and changed on their own. Dagger is lazy: nothing runs until a stage calls Sync, Stdout or Export, and finished steps are
 // cached, so syncing after each stage does not run anything twice.
-
 // buildEnv prepares the Python environment: source code, CPU-only PyTorch and the project with its dev and serve extras.
-
 func buildEnv(client *dagger.Client) *dagger.Container {
 	source := client.Host().Directory("..")
 	return client.Container().
