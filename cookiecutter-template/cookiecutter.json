@@ -4,7 +4,8 @@
   "package_name": "{{ cookiecutter.project_slug.replace('-', '_') }}",
   "description": "A reproducible machine learning project for classifying vials with contamination.",
   "author_name": "Group Earl.E Birds",
-  "author_email": "cgan",
+  "author_email": "earl-e-bird@itu.dk",
+  "license": "MIT",
   "python_version": "3.13",
   "experiment_name": "{{ cookiecutter.package_name }}",
   "model_name": "cnn_model"
