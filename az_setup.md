@@ -95,7 +95,7 @@ Image repository:
 
 `ghcr.io/chamiyeah/earl.e-bird-vial-classifier`
 
-Last successfully deployed image (17 December 2026):
+Last image deployed manually, before the automatic deployment job existed (17 December 2026):
 
 `ghcr.io/chamiyeah/earl.e-bird-vial-classifier:sha-ef9741d`
 
@@ -226,10 +226,10 @@ These are abbreviated example responses; the actual endpoint includes additional
 
 The validated baseline contains 108 images:
 
-- 22 clean
-- 86 defective
+- 22 clean, 86 defective (true labels)
+- 40 predicted clean, 68 predicted defective (model predictions)
 
-Drift monitoring compares logged predictions and confidence values with the stored baseline.
+Drift monitoring compares logged predictions with the predicted class counts, and logged confidence values with the baseline confidence statistics. These counts come from the baseline served by the live `/drift` endpoint and can change when the model is retrained.
 
 **Monitoring limitation:** Inference logs are stored inside the container. They may be lost after a container restart, replacement or redeployment. Keeping one replica running reduces idle shutdowns but does not make logs persistent.
 
@@ -252,24 +252,21 @@ The image-publishing job runs on pushes to `main` and matching version tags, rat
 
 ## 8. Azure deployment automation
 
-**Status: Not yet implemented.**
+**Status: Implemented.**
 
-Currently, GitHub Actions automatically builds and publishes the Docker image, but updating Azure Container Apps still requires a manual deployment command.
+The `deploy-azure` job in `.github/workflows/dagger.yml` runs on every push to `main`, after `publish-image` has succeeded. It does not run on pull requests or `v*` tags.
 
-The planned improvement is:
+It works like this:
 
-1. Configure a dedicated Azure automation identity.
-2. Establish GitHub Actions authentication using OpenID Connect (OIDC).
-3. Grant the identity narrowly scoped Azure RBAC permissions.
-4. Add an Azure deployment job after successful Docker publication.
-5. Deploy the validated GHCR image to the existing Container App.
-6. Verify deployment health and record the deployed image version.
+1. A dedicated Azure automation identity trusts GitHub Actions through OpenID Connect (OIDC). Its federated credential subject must match the token GitHub sends for `refs/heads/main`.
+2. The job logs in with `azure/login@v2`, using the repository variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
+3. It runs `az containerapp update --image` on the existing Container App with the image `ghcr.io/chamiyeah/earl.e-bird-vial-classifier:sha-<short-commit>` that was just published.
+
+The job changes only the image. It does not apply `infra/azure/app.yaml`, and it does not check `/health` after the update. Use the commands in section 5 to inspect the deployed image.
 
 OIDC is preferred over storing long-lived Azure passwords or client secrets in GitHub.
 
 The existing training workflow does not require access to the Azure DVC storage account.
-
-Do not describe Azure deployment as fully automated until this workflow has been implemented and tested successfully.
 
 ## 9. DVC and Azure Blob Storage
 
@@ -304,20 +301,20 @@ The DVC artifacts are separate from the Docker image published by the current Gi
 - [x] GitHub Actions training and validation working.
 - [x] Course model validator passing.
 - [x] GHCR Docker image published.
-- [x] Final image manually deployed to Azure.
+- [x] First image deployed manually to Azure (later images are deployed by the `deploy-azure` job).
 - [x] Live `/health` endpoint tested.
 - [x] Live `/invocations` endpoint tested.
 - [x] Live `/drift` endpoint tested.
 - [x] Minimum replicas changed to 1.
-- [ ] Azure deployment YAML merged into `main`.
-- [ ] GitHub Actions OIDC/RBAC authentication configured.
-- [ ] Automated Azure deployment implemented and verified.
+- [x] Azure deployment YAML merged into `main`.
+- [x] GitHub Actions OIDC/RBAC authentication configured.
+- [x] Automated Azure deployment implemented and verified.
 - [ ] Final README and submission requirements reviewed.
 
 ## 11. Notes
 
 This project currently uses Azure Container Apps as its hosting platform.
 
-The original course assignment references DigitalOcean for deployment. Confirm that Azure Container Apps is an acceptable equivalent for the final course submission.
+The original course assignment referenced DigitalOcean for deployment. The course later moved hosting to Azure (upstream commit `fd7c27c`, which added this guide and `infra/azure/app.yaml`).
 
 For troubleshooting, inspect GitHub Actions logs, Azure Container Apps status and the live API responses before changing infrastructure.

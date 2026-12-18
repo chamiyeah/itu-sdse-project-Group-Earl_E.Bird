@@ -14,30 +14,42 @@ Container Apps**. **DVC** versions the data and the model artifacts, using
 Azure Blob Storage as the remote.
 
 **Live endpoint:**
-`https://earl-e-bird-api.greenpond-09baf649.norwayeast.azurecontainerapps.io`
+[`https://earl-e-bird-api.greenpond-09baf649.norwayeast.azurecontainerapps.io`](https://earl-e-bird-api.greenpond-09baf649.norwayeast.azurecontainerapps.io/health)
 (`/health`, `/invocations`, `/drift`)
+
+---
+
+## Group members
+
+| Name | GitHub |
+|---|---|
+| Samuel Joshua Martis | [SamuelJ-hub](https://github.com/SamuelJ-hub) |
+| Rudra Kaushik | [RudraKau](https://github.com/RudraKau) |
+| Rahat Alam | [githrahat](https://github.com/githrahat) |
+| Champaka M W Ganehi Arachchilage | [chamiyeah](https://github.com/chamiyeah) |
 
 ---
 
 ## Table of contents
 
-1. [Architecture overview](#architecture-overview)
-2. [Repository structure](#repository-structure)
-3. [The model](#the-model)
-4. [Quick start](#quick-start)
-5. [Configuration](#configuration)
-6. [Training pipeline (CLI)](#training-pipeline-cli)
-7. [Model artifacts](#model-artifacts)
-8. [Serving API](#serving-api)
-9. [Drift detection](#drift-detection)
-10. [Dagger pipeline (Go)](#dagger-pipeline-go)
-11. [GitHub Actions workflow](#github-actions-workflow)
-12. [Data and artifact versioning (DVC)](#data-and-artifact-versioning-dvc)
-13. [Docker and deployment](#docker-and-deployment)
-14. [Testing](#testing)
-15. [Cookiecutter template](#cookiecutter-template)
-16. [Known limitations](#known-limitations)
-17. [Original Requriments for reference](#pROJECT-REQUREMENTS-FOR-REFERENCE.)
+1. [Group members](#group-members)
+2. [Architecture overview](#architecture-overview)
+3. [Repository structure](#repository-structure)
+4. [The model](#the-model)
+5. [Quick start](#quick-start)
+6. [Configuration](#configuration)
+7. [Training pipeline (CLI)](#training-pipeline-cli)
+8. [Model artifacts](#model-artifacts)
+9. [Serving API](#serving-api)
+10. [Drift detection](#drift-detection)
+11. [Dagger pipeline (Go)](#dagger-pipeline-go)
+12. [GitHub Actions workflow](#github-actions-workflow)
+13. [Data and artifact versioning (DVC)](#data-and-artifact-versioning-dvc)
+14. [Docker and deployment](#docker-and-deployment)
+15. [Testing](#testing)
+16. [Cookiecutter template](#cookiecutter-template)
+17. [Known limitations](#known-limitations)
+18. [Project requirements for reference](#project-requirements-for-reference)
 
 ---
 
@@ -108,24 +120,35 @@ Azure Blob Storage as the remote.
 ├── tests/                      # pytest suite (19 modules, synthetic data, no network)
 ├── docker/Dockerfile.model-serve   # CPU-only serving image
 ├── infra/
-│   ├── azure/app.yaml          # Azure Container Apps spec (the deployment in use)
+│   ├── azure/app.yaml          # Azure Container Apps spec (reference, applied only by hand)
 │   └── digitalocean/app.yaml   # Course's original DigitalOcean spec (template, not used)
 ├── data/
 │   ├── images/metadata.csv.dvc # Training metadata (DVC import-url, frozen)
 │   ├── images/raw.dvc          # 730 training images (DVC)
 │   └── test/metadata.csv.dvc   # Test metadata (DVC import-url, frozen)
 ├── artifacts.dvc               # Versioned, validated model artifacts (DVC → Azure Blob)
-├── notebooks/                  # Original monoliths: 01_training.ipynb, 02_deployment.ipynb
+├── notebooks/requirements.txt  # Dependencies of the original notebooks (the notebooks are in Git history, see below)
 ├── cookiecutter-template/      # Reusable project template for new projects in this layout
-├── docs/                       # Diagrams, dataset description, Docker validation report
+├── docs/                       # Diagrams and dataset description
 ├── az_setup.md                 # Step-by-step Azure Container Apps deployment guide
 └── pyproject.toml              # Package metadata, dependencies, pytest config
 ```
 
 Within the training modules, only `pipeline.py` reads `Config`. Every module
 below it takes plain values as arguments, so each one can be unit-tested on its
-own.The CLI (`cli.py`) and the API (`api.py`) build their own
+own. The CLI (`cli.py`) and the API (`api.py`) build their own
 settings with `get_settings()`.
+
+The two original notebooks, `notebooks/01_training.ipynb` and
+`notebooks/02_deployment.ipynb`, were removed once their code had been moved
+into the package. They are still in the Git history, for example:
+
+```bash
+git show 20b5474:notebooks/01_training.ipynb > 01_training.ipynb
+```
+
+Cell numbers in this README count from 0, in the order the cells appear in
+those files.
 
 ---
 
@@ -267,7 +290,7 @@ MLflow tracks to `sqlite:///mlflow-state/mlflow.db`.
 > The object-store endpoint and bucket also appear as constants in
 > `dagger/main.go` (Go cannot import them from Python). The Go pipeline
 > downloads the metadata CSVs from them and `vial-pipeline acquire` downloads
-> the images, so if the data moves, it needs to be chamged in both places.
+> the images, so if the data moves, it needs to be changed in both places.
 >
 
 ---
@@ -285,7 +308,7 @@ MLflow tracks to `sqlite:///mlflow-state/mlflow.db`.
 | `vial-pipeline train --mode smoke` | Generates 60 synthetic JPEGs locally and trains for 1 epoch. Needs no network. |
 | `vial-pipeline validate` | Loads the artifact, checks the image size is 64×64, runs a forward pass and checks the output shape is `(1, 1)` |
 
-`run_training()` does the following, **in order** :
+`run_training()` does the following, **in order**:
 
 1. Sets up MLflow tracking (SQLite backend, local artifact store).
 2. Loads `(image_path, label)` pairs and writes `class_names.json`.
@@ -534,21 +557,32 @@ Image names must be lowercase.
 
 ### Job `deploy-azure`
 
-Pushes to `main` only, after `publish-image`.
+Runs only on pushes to `main` (not on pull requests and not on `v*` tags),
+after `publish-image` has succeeded. It is the only job with the
+`id-token: write` permission, which lets GitHub issue an OIDC token.
 
 1. Logs in to Azure with **OIDC** (`azure/login@v2`), using the repository
    variables `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`.
    No Azure password or secret is stored in GitHub.
-2. Runs `az containerapp update` on the Container App `earl-e-bird-api` in the
-   resource group `earl-e-bird-rg`, with the image
+2. Sets `IMAGE_TAG=sha-<first 7 characters of the commit>`, the same tag that
+   `publish-image` gave the image.
+3. Installs the Azure CLI `containerapp` extension, then runs
+   `az containerapp update --image` on the Container App `earl-e-bird-api` in
+   the resource group `earl-e-bird-rg`, with the image
    `ghcr.io/chamiyeah/earl.e-bird-vial-classifier:sha-<short-commit>` that
    `publish-image` just pushed.
+
+The job changes only the image. CPU, memory, probes and replicas stay as they
+are configured on the Container App, and `infra/azure/app.yaml` is not read
+by the workflow. Every deployment starts a new container, so the inference log
+behind `/drift` starts empty again (see [Known limitations](#known-limitations)).
 
 The Azure identity needs a federated credential (issuer
 `https://token.actions.githubusercontent.com`, audience
 `api://AzureADTokenExchange`) whose subject matches the token GitHub sends for
 `refs/heads/main`, and permission to update the Container App in
-`earl-e-bird-rg`.
+`earl-e-bird-rg`. The manual commands and the Azure resources are described in
+[`az_setup.md`](./az_setup.md).
 
 ---
 
@@ -632,19 +666,23 @@ The service runs on **Azure Container Apps**:
 | Size and scale | 0.5 vCPU / 1 GiB, exactly 1 replica |
 | URL | `https://earl-e-bird-api.greenpond-09baf649.norwayeast.azurecontainerapps.io` |
 
-The spec is in `infra/azure/app.yaml`. [`az_setup.md`](./az_setup.md)
-describes the Azure resources, the manual update command and how to call the
-live API. On every push to `main`, the `deploy-azure` job updates the
-Container App to the image that was just published. The GHCR package is
-public, so Azure pulls the image without registry credentials.
+On every push to `main`, the `deploy-azure` job updates the Container App to
+the image that was just published (see
+[Job `deploy-azure`](#job-deploy-azure)). `infra/azure/app.yaml` documents the
+full Container App configuration; the workflow does not apply it.
+[`az_setup.md`](./az_setup.md) describes the Azure resources, the manual
+update commands and how to call the live API. `infra/azure/app.yaml`
+configures no registry credentials, so the GHCR package must stay public for
+Azure to pull the image.
 
-To deploy a specific image by hand:
+To deploy a specific image by hand (for example, to roll back to an earlier
+`sha-<short-commit>` tag):
 
 ```bash
 az containerapp update --name earl-e-bird-api --resource-group earl-e-bird-rg --image ghcr.io/chamiyeah/earl.e-bird-vial-classifier:sha-<short-commit>
 ```
 
-Depriciated: 
+**Deprecated (historical):**
 `infra/digitalocean/app.yaml` is the DigitalOcean App Platform spec that the
 course provided at the start. The course later moved hosting to Azure, so this
 spec is kept only for reference, still has its `__OWNER__` / `__TAG__`
@@ -733,16 +771,14 @@ details go into the generated `pyproject.toml`.
   embedding statistics are stored in the baseline and returned by `/drift`,
   but no test runs on them.
 - **The log file grows without bound,** and each request reads and rewrites
-  the whole JSON list. we left it like that since the logs it create is small enough for the project, but not for high
-  traffic !!
-- `docs/docker-validation.md` predates the full drift implementation. Its
-  "baseline only" observations describe the old behaviour.
+  the whole JSON list. We left it like that because the log it creates is small enough for this project, but not for high
+  traffic.
 
 ---
 
-## pROJECT REQUREMENTS FOR REFERENCE.
+## Project requirements for reference
 
-brief: restructure the provided notebooks (`notebooks/`) into a project that
+Brief: restructure the provided notebooks (`notebooks/`) into a project that
 follows course MLOps practices, with:
 
 - a README describing the project structure and how to produce the model
@@ -753,4 +789,4 @@ follows course MLOps practices, with:
 - model artifacts produced by the GitHub workflow and checked by the
   [course validator action](https://github.com/lasselundstenjensen/itu-sdse-project-model-validator),
 - a hosted endpoint exposing `/health`, `/invocations` and `/drift`. The
-DigitalOcean deployement was depreceated and Azure was adapated.
+DigitalOcean deployment was deprecated and Azure was adopted.

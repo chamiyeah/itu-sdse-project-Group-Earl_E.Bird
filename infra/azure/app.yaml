@@ -4,7 +4,7 @@
 #
 # One-time setup: make the GHCR package public (Package settings -> Change
 # visibility) so Azure can pull it without credentials. If you keep it private,
-# add a `registries` entry plus a secret (see the note below the spec).
+# add a `registries` entry plus a secret under `configuration`.
 #
 # Deployment configuration for Earl E. Bird.
 # Azure Container App: earl-e-bird-api
@@ -14,7 +14,13 @@
 # The image is built and published by GitHub Actions to GHCR.
 # Deploy updates to the existing app; do not create a second app.
 #
-# Deployment command (from the repository root):
+# The `deploy-azure` job in .github/workflows/dagger.yml does NOT read this
+# file: on every push to main it only changes the image with
+# `az containerapp update --image`. This file documents the full
+# configuration and is applied only by hand.
+#
+# Manual command (from the repository root). First replace <SUBSCRIPTION_ID>
+# and <SHORT_COMMIT> below with real values:
 # az containerapp update --name earl-e-bird-api --resource-group earl-e-bird-rg --yaml infra/azure/app.yaml
 
 
@@ -24,11 +30,11 @@ type: Microsoft.App/containerApps
 location: Norway East
 
 properties:
-  managedEnvironmentId: /subscriptions/b1b93a1f-d93e-4a6e-a3cb-44f4b284cc72/resourceGroups/earl-e-bird-rg/providers/Microsoft.App/managedEnvironments/earl-e-bird-env
+  managedEnvironmentId: /subscriptions/<SUBSCRIPTION_ID>/resourceGroups/earl-e-bird-rg/providers/Microsoft.App/managedEnvironments/earl-e-bird-env
   configuration:
     # There is no per-path ingress routing to configure: a Container App has a
-    # single ingress that sends ALL paths (/invocations, /infer, /health,
-    # /drift) to the container with the path intact, so the DO ingress rules
+    # single ingress that sends ALL paths (/health, /invocations, /drift)
+    # to the container with the path intact, so the DO ingress rules
     # are no longer needed.
     ingress:
       external: true        # public URL
@@ -39,7 +45,9 @@ properties:
   template:
     containers:
       - name: earl-e-bird-api
-        image: ghcr.io/chamiyeah/earl.e-bird-vial-classifier:sha-ef9741d
+        # Example tag. Use the sha-<short-commit> tag of a successful run on
+        # main; the deploy-azure job sets the live image on every push.
+        image: ghcr.io/chamiyeah/earl.e-bird-vial-classifier:sha-<SHORT_COMMIT>
         resources:
           # Consumption plan only allows fixed CPU/memory pairs; 1 vCPU
           # pairs with 2Gi. For 1Gi of RAM use cpu: 0.5 instead.
@@ -66,8 +74,8 @@ properties:
             failureThreshold: 3
 
     scale:
-      # Scale to zero when idle to conserve Azure student credits.
-      # The first request may experience a cold start.
+      # Exactly one replica, always running: no scale to zero and no cold
+      # start, and all requests reach the same inference log.
       # Inference logs are stored inside the container and may be lost
       # when the replica is replaced or the application is redeployed.
       minReplicas: 1
